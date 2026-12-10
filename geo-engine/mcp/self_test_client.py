@@ -13,7 +13,11 @@ import json
 import subprocess
 import sys
 import zipfile
+from copy import deepcopy
 from pathlib import Path
+from unittest.mock import patch
+
+import geo_engine_mcp as mcp_server
 
 SERVER = Path(__file__).resolve().parent / "geo_engine_mcp.py"
 
@@ -104,6 +108,60 @@ def main() -> int:
         examples = Path(__file__).resolve().parent.parent / "examples"
         out_dir = Path(__file__).resolve().parent.parent / "target" / "mcp-self-test"
         out_dir.mkdir(parents=True, exist_ok=True)
+
+        sdf_spec = examples / "sdf_sphere_cut.json"
+        sdf_out = out_dir / "sphere-cut.stl"
+        sdf = client.request(
+            "tools/call",
+            {
+                "name": "geo_sdf",
+                "arguments": {"spec": str(sdf_spec), "out": str(sdf_out)},
+            },
+        )
+        sdf_payload: dict | None = None
+        if sdf["result"]["isError"]:
+            failures.append(f"geo_sdf: {sdf['result']['content'][0]['text']}")
+        else:
+            try:
+                sdf_payload = json.loads(sdf["result"]["content"][0]["text"])
+            except json.JSONDecodeError as err:
+                failures.append(f"geo_sdf: ответ не JSON: {err}")
+            else:
+                if sdf_payload.get("schema") != "geo-engine/sdf/v1":
+                    failures.append(f"geo_sdf: схема {sdf_payload.get('schema')!r}")
+                elif not sdf_out.is_file() or sdf_payload["mesh"]["triangles"] <= 0:
+                    failures.append(f"geo_sdf: нет STL или непустой сетки: {sdf_payload}")
+
+        if sdf_payload is not None:
+            bad_points = deepcopy(sdf_payload)
+            bad_points["field"]["points"] += 1
+            foreign_schema = deepcopy(sdf_payload)
+            foreign_schema["schema"] = "geo-engine/report/v1"
+            for label, bad_payload, expected_error in (
+                ("field.points", bad_points, "field.points"),
+                ("schema", foreign_schema, "ожидалась схема geo-engine/sdf/v1"),
+            ):
+                with patch.object(
+                    mcp_server,
+                    "run_engine",
+                    return_value=json.dumps(bad_payload, ensure_ascii=False),
+                ):
+                    rejected = mcp_server.handle(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": "bad-sdf",
+                            "method": "tools/call",
+                            "params": {
+                                "name": "geo_sdf",
+                                "arguments": {"spec": str(sdf_spec), "out": str(sdf_out)},
+                            },
+                        }
+                    )
+                result = rejected
+                error_text = result.get("content", [{}])[0].get("text", "")
+                if not result.get("isError") or expected_error not in error_text:
+                    failures.append(f"geo_sdf: некорректный ответ ({label}) принят: {rejected}")
+
         thin_map = out_dir / "thin.json"
         with_map = client.request(
             "tools/call",
@@ -273,7 +331,8 @@ def main() -> int:
         return 1
     print(
         "САМОПРОВЕРКА MCP: OK (initialize, tools/list, geo_self_test, geo_check, "
-        "geo_convert, geo_export_3mf (paths и plates), ошибки)"
+        "geo_sdf (включая отклонение некорректного ответа), geo_convert, "
+        "geo_export_3mf (paths и plates), ошибки)"
     )
     return 0
 

@@ -562,7 +562,11 @@ fn entry_options() -> zip::write::SimpleFileOptions {
     zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)
 }
 
-fn write_bytes_entry(zip: &mut zip::ZipWriter<File>, name: &str, bytes: &[u8]) -> Result<()> {
+fn write_bytes_entry<W: Write + std::io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    name: &str,
+    bytes: &[u8],
+) -> Result<()> {
     zip.start_file(name, entry_options())
         .with_context(|| format!("создание записи 3MF {name:?}"))?;
     zip.write_all(bytes)
@@ -731,8 +735,13 @@ pub fn write_package(
         }
     }
 
-    let file = File::create(path).with_context(|| format!("создание {path:?}"))?;
-    let mut zip = zip::ZipWriter::new(file);
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let temp = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("временный файл рядом с {path:?}"))?;
+    let mut zip = zip::ZipWriter::new(temp);
 
     write_bytes_entry(&mut zip, "[Content_Types].xml", CONTENT_TYPES.as_bytes())?;
     write_bytes_entry(&mut zip, "_rels/.rels", ROOT_RELS.as_bytes())?;
@@ -757,8 +766,17 @@ pub fn write_package(
         write_bytes_entry(&mut zip, "Metadata/project_settings.config", settings)?;
     }
 
-    zip.finish()
+    let file = zip
+        .finish()
         .with_context(|| format!("завершение записи 3MF {path:?}"))?;
+    file.as_file()
+        .sync_all()
+        .with_context(|| format!("sync {path:?}"))?;
+    let file = file
+        .persist(path)
+        .map_err(|err| err.error)
+        .with_context(|| format!("замена {path:?}"))?;
+    file.sync_all().with_context(|| format!("sync {path:?}"))?;
     Ok(())
 }
 
@@ -773,6 +791,27 @@ mod tests {
             .join(format!("three-mf-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("package.3mf")
+    }
+
+    #[test]
+    fn package_replacement_is_atomic() {
+        let path = temp_package("atomic-replace");
+        std::fs::write(&path, b"previous").unwrap();
+        let cube = crate::mesh::cube(10.0);
+        let mut invalid = ExportPlate::new("plate");
+        invalid.push("", &cube, 1);
+        assert!(write_package(&path, &[invalid], None).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+
+        let mut plate = ExportPlate::new("plate");
+        plate.push("cube", &cube, 1);
+        write_package(&path, &[plate], None).unwrap();
+        assert_eq!(load(&path).unwrap().bodies.len(), 1);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1
+        );
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -272,3 +272,33 @@ fn broken_export_jobs_are_rejected() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn duplicate_export_names_are_rejected_without_replacing_output() {
+    let dir = temp_dir("duplicate-names");
+    let model = fixture("cube_inverted.stl");
+    let jobs = dir.join("jobs.json");
+    std::fs::write(
+        &jobs,
+        json!({"plates": [{"objects": [
+            {"path": model, "name": "Same"},
+            {"path": model, "name": "same"}
+        ]}]})
+        .to_string(),
+    )
+    .unwrap();
+    let output = dir.join("package.3mf");
+    std::fs::write(&output, b"previous package").unwrap();
+    let result = run(&[
+        "export-3mf",
+        "--jobs",
+        jobs.to_str().unwrap(),
+        "--out",
+        output.to_str().unwrap(),
+        "--quiet",
+    ]);
+    assert_rejected(&result, "duplicate-names", "дублирующееся имя объекта");
+    assert_eq!(std::fs::read(&output).unwrap(), b"previous package");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}

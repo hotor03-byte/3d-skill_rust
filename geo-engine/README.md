@@ -39,20 +39,22 @@ TRS/матрицы узлов, отдельные примитивы остаю�
 
 Обратно собирается **3MF для Bambu Studio** (`export-3mf`): геометрия в мм, имена
 объектов, метаданные одной или нескольких пластин и необязательный профиль печати
-из Bambu Studio. Материалы и цвета при экспорте не пишутся.
+из Bambu Studio. Материалы и цвета при экспорте не пишутся. Имена объектов должны
+быть уникальны без учёта регистра; пакет и JSON-отчёты заменяются атомарно, поэтому
+ошибка записи не оставляет обрезанный файл и сохраняет предыдущий результат.
 
 ## Сборка
 
 ```bash
 cd geo-engine
 cargo build --release            # бинарник target/release/geo-engine.exe
-cargo test --locked              # 55 unit + 33 CLI + 7 regression
+cargo test --locked              # 57 unit + 33 CLI + 8 regression
 cargo clippy --all-targets --locked -- -D warnings
 ./target/release/geo-engine self-test
 ```
 
 Одна команда вместо всего списка (fmt, clippy, тесты, release, self-test,
-`py_compile`, MCP self-test, реальные 3MF, headless-тест Blender):
+`py_compile`, Python unittest, MCP self-test, реальные 3MF, headless-тест Blender):
 
 ```bash
 python tools/verify_all.py           # полный прогон, отчёт в verify/
@@ -64,7 +66,7 @@ python tools/verify_all.py --quick   # без release, реальных 3MF и B
 `cargo deny`/`audit`/`llvm-cov`) помечаются как `skipped`.
 
 Проверено на Rust 1.100.1 (edition 2024). Зависимости: `clap`, `serde`, `serde_json`, `anyhow`,
-`rayon`, `stl_io`, `tobj`, `parry3d`, `rustc-hash`, `zip`, `roxmltree`.
+`rayon`, `stl_io`, `tobj`, `parry3d`, `rustc-hash`, `zip`, `roxmltree`, `tempfile`.
 
 ## Использование
 
@@ -441,7 +443,7 @@ python mcp/self_test_client.py
 
 ## Blender
 
-`blender/geo_engine_addon.py` — аддон 0.13 с N-панелью:
+`blender/geo_engine_addon.py` — аддон 0.14 с N-панелью:
 
 1. Preferences → Add-ons → Install from Disk → выбрать файл.
 2. N-панель → вкладка **Geo** → указать путь к бинарнику → **Self-test**.
@@ -488,7 +490,7 @@ Headless-тест аддона (без UI):
 & "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --factory-startup --python-exit-code 2 --python blender\test_addon_headless.py
 ```
 
-Ожидание: `@@JSON@@{"checks": 146, "failed": []}`. Тест проверяет экспорт STL, полный отчёт, поворот бруска на большую грань, постановку на стол, раскладку трёх моделей с зазором, перебор порядка и поворота, ориентацию перед раскладкой, пакетную проверку, раскладку на три пластины и экспорт одного 3MF с локальными координатами, отказ при устаревшей раскладке, подсветку тонких стенок, импорт 3MF/glTF через ядро, экспорт 3MF (состав пакета, имена объектов, пластина, профиль) и ремонт битого меша.
+Ожидание: `@@JSON@@{"checks": 157, "failed": []}`. Тест проверяет экспорт STL, полный отчёт, поворот бруска на большую грань, постановку на стол, раскладку трёх моделей с зазором, ряды разной высоты, перебор порядка и поворота, ориентацию перед раскладкой, пакетную проверку, раскладку на три пластины и экспорт одного 3MF с локальными координатами, отказ при устаревшей раскладке, коллизии имён, зеркальный меш, fallback STL-импортёра, подсветку тонких стенок, импорт 3MF/glTF через ядро, экспорт 3MF (состав пакета, имена объектов, пластина, профиль) и ремонт битого меша.
 
 Замер на своей модели: в Blender скрипт проверки 100k-треугольной сетки через `bpy.ops`
 обычно занимает секунды; здесь — десятки миллисекунд.

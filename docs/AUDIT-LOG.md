@@ -33,6 +33,14 @@
 | 21 | MCP: `params` не-объект ронял сервер; результат батча терялся; схема ответа не проверялась | `mcp/geo_engine_mcp.py` | `python mcp/self_test_client.py` в `verify_all.py` |
 | 22 | `tools/verify_real_3mf.py` применял матрицу 3MF как транспонированную | `tools/verify_real_3mf.py` (`apply`) | сверка 5 реальных моделей в `verify_all.py` |
 | 23 | `tools/verify_real_3mf.py` падал, если реальной модели нет на диске | `tools/verify_real_3mf.py` | SKIP вместо падения |
+| 24 | MCP: `geo_sdf` не проверял схему и структуру ответа | `mcp/geo_engine_mcp.py` | строгая проверка `geo-engine/sdf/v1`; `mcp/self_test_client.py` отклоняет некорректные ответы |
+| 25 | Высота ряда при раскладке на пластины бралась по первому объекту и не увеличивалась для более высоких | `blender/geo_engine_addon.py` (`_pack_plates`) | headless-тест рядов 10 и 30 мм: общая высота 45 мм, зазор 5 мм |
+| 26 | Отрицательный масштаб не менял winding экспортируемого меша | `blender/geo_engine_addon.py` (`world_geometry`) | headless-тест зеркального куба: объём 1000 мм³, нет `INVERTED_NORMALS` |
+| 27 | Разные имена Blender могли дать одинаковые безопасные имена временных STL | `blender/geo_engine_addon.py` (`_unique_stem`) | headless-экспорт `collision:a` и `collision?a`: 24 треугольника, оба имени сохранены |
+| 28 | При отсутствии STL-импортёра Blender падал непонятной ошибкой | `blender/geo_engine_addon.py` (`_import_stl_file`) | headless-проверки нового оператора, старого аддона и понятного отказа |
+| 29 | `compare_with_trimesh` не сверял габарит | `python/geo_client.py` | `python/test_geo_client.py`: 4 теста, включая ошибку масштаба и одной оси |
+| 30 | JSON-отчёты и 3MF писались не атомарно | `src/main.rs`, `src/three_mf.rs` | unit-тесты замены и очистки временных файлов; `tempfile` + `persist` |
+| 31 | Дубли имён объектов в `export-3mf` не проверялись | `src/main.rs` (`run_export_3mf`) | `regression::duplicate_export_names_are_rejected_without_replacing_output` |
 
 ## Проверено — менять не нужно
 
@@ -44,13 +52,5 @@
 
 ## Осталось
 
-| Что | Где | Почему важно |
-| --- | --- | --- |
-| `_pack_plates`: высота ряда берётся из первого объекта, а не максимум | `blender/geo_engine_addon.py` | раскладка наезжает при разной высоте |
-| `world_geometry`: при `det < 0` не переворачивается обход граней | `blender/geo_engine_addon.py` | зеркальные объекты дают вывернутый меш |
-| `export_plates_3mf`: одинаковые имена временных STL | `blender/geo_engine_addon.py` | коллизия файлов при совпадающих именах |
-| `stl_import` может отсутствовать в старых сборках Blender | `blender/geo_engine_addon.py` | падение вместо понятного сообщения |
-| `geo_sdf` в MCP не проверяет схему ответа | `mcp/geo_engine_mcp.py` | клиент молча прочитает чужой контракт |
-| `compare_with_trimesh` не сверяет габарит | `python/geo_client.py` | golden-тест пропустит ошибку масштаба |
-| Запись отчётов не атомарна | `src/main.rs` | оборванный JSON при падении посреди записи |
-| Дубли имён объектов в `export-3mf` не проверяются | `src/main.rs` | Bambu может склеить объекты |
+На 2026-12-10 открытых пунктов нет. Новые находки добавлять с тестом и статусом;
+ручная проверка UI Blender и физическая проба печати остаются отдельными видами проверок.

@@ -39,7 +39,7 @@
 bl_info = {
     "name": "Geo Engine (print checks)",
     "author": "geo-engine",
-    "version": (0, 13, 0),
+    "version": (0, 14, 0),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar > Geo",
     "description": "Проверки печати, ориентация, раскладка, импорт, экспорт 3MF, подсветка и ремонт меша через geo-engine",
@@ -191,7 +191,11 @@ def world_geometry(obj, max_triangles: int = 0):
 
         idx = np.empty(nt * 3, dtype=np.int32)
         me.loop_triangles.foreach_get("vertices", idx)
-        return co.astype(np.float32), idx.reshape(-1, 3)
+        idx = idx.reshape(-1, 3)
+        if np.linalg.det(mw[:3, :3]) < 0.0:
+            # Отражение меняет ориентацию базиса, поэтому обход граней тоже меняется.
+            idx = idx[:, [0, 2, 1]]
+        return co.astype(np.float32), idx
     finally:
         ev.to_mesh_clear()
 
@@ -526,6 +530,7 @@ def _pack_plates(sizes: list, order: list, usable_w: float, usable_h: float,
             row = {"items": [], "width": 0.0, "height": h}
             current["rows"].append(row)
             current["height"] += h if len(current["rows"]) == 1 else gap + h
+        row["height"] = max(row["height"], h)
         row["items"].append((index, w, h))
         row["width"] += w if len(row["items"]) == 1 else gap + w
         current["width"] = max(current["width"], row["width"])
@@ -1026,8 +1031,13 @@ def _import_stl_file(path: str) -> None:
     """Импорт бинарного STL: C++-импортёр 4.2+ или прежний аддон io_mesh_stl."""
     if hasattr(bpy.ops.wm, "stl_import"):
         bpy.ops.wm.stl_import(filepath=path)
-    else:
+    elif hasattr(bpy.ops.import_mesh, "stl"):
         bpy.ops.import_mesh.stl(filepath=path)
+    else:
+        raise RuntimeError(
+            "Blender не содержит импортёр STL: включите аддон Import-Export: STL "
+            "или обновите Blender до версии с bpy.ops.wm.stl_import"
+        )
 
 
 # ---------------------------------------------------------------- экспорт 3MF
@@ -1036,6 +1046,17 @@ def _safe_stem(name: str) -> str:
     """Безопасное имя файла из имени объекта: без разделителей пути."""
     cleaned = "".join(ch if ch.isalnum() or ch in " -_." else "_" for ch in name)
     return cleaned.strip(" .") or "object"
+
+
+def _unique_stem(name: str, used: set) -> str:
+    stem = _safe_stem(name)
+    unique = stem
+    index = 2
+    while unique.lower() in used:
+        unique = f"{stem}_{index}"
+        index += 1
+    used.add(unique.lower())
+    return unique
 
 
 def export_plate_3mf(context, objs: list, path: str) -> tuple:
@@ -1053,13 +1074,7 @@ def export_plate_3mf(context, objs: list, path: str) -> tuple:
     with tempfile.TemporaryDirectory(prefix="geo-export-") as td:
         inputs = []
         for obj in objs:
-            stem = _safe_stem(obj.name)
-            unique = stem
-            index = 2
-            while unique.lower() in used:
-                unique = f"{stem}_{index}"
-                index += 1
-            used.add(unique.lower())
+            unique = _unique_stem(obj.name, used)
             stl = os.path.join(td, unique + ".stl")
             count = export_object_stl(obj, stl, max_triangles=st.max_triangles)
             if count == 0:
@@ -1127,13 +1142,14 @@ def export_plates_3mf(context, objs: list, path: str, layout: dict) -> tuple:
 
     with tempfile.TemporaryDirectory(prefix="geo-export-plates-") as td:
         jobs = {"plates": []}
+        used = set()
         for plate_index, plate in enumerate(layout["plates"]):
             offset = layout["scene_offsets"][plate_index]
             spec_objects = []
             for name in plate["objects"]:
                 obj = by_name[name]
-                stem = _safe_stem(name)
-                stl = os.path.join(td, f"p{plate_index + 1}_{stem}.stl")
+                unique = _unique_stem(name, used)
+                stl = os.path.join(td, f"p{plate_index + 1}_{unique}.stl")
                 count = export_object_stl(
                     obj, stl, max_triangles=st.max_triangles,
                     offset=(offset[0], offset[1], 0.0),

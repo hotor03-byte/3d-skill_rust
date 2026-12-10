@@ -271,6 +271,22 @@ b1 = bbox2d(r1)
 b2 = bbox2d(r2)
 lower, upper = sorted((b1, b2), key=lambda r: r[1])
 check("layout: зазор между рядами", upper[1] - lower[3], 5.0, tol=1e-3)
+
+# высота ряда определяется самым высоким объектом, а не первым
+vary_a = make_box("vary_a", 30.0, 10.0, 4.0)
+vary_b = make_box("vary_b", 30.0, 30.0, 4.0)
+ST.layout_gap = 5.0
+ST.layout_margin = 0.0
+ST.layout_rotate = False
+select(vary_a, vary_b)
+bpy.ops.geo.arrange_plate()
+vary_info = json.loads(SCENE["geo_last_layout"])
+check("layout: ряды разной высоты", vary_info["rows"], 2)
+check("layout: общая высота разных рядов", vary_info["height_mm"], 45.0, tol=1e-3)
+va, vb = sorted((bbox2d(vary_a), bbox2d(vary_b)), key=lambda r: r[1])
+check("layout: зазор рядов разной высоты", vb[1] - va[3], 5.0, tol=1e-3)
+ST.layout_rotate = True
+ST.layout_margin = 5.0
 ST.bed_x, ST.bed_y = 256.0, 256.0
 ST.place_mode = "ORIGIN"
 
@@ -439,6 +455,25 @@ check_true("multi: экспортированная геометрия в коо
 multi_objs[0].location.x += 1.0
 result = export_result(multi_package)
 check_true("multi: устаревшая раскладка отклонена", result == {"CANCELLED"})
+
+# совпадающие безопасные имена не должны затирать временные STL
+collision_a = make_box("collision:a", 10.0, 10.0, 2.0)
+collision_b = make_box("collision?a", 10.0, 10.0, 2.0)
+select(collision_a, collision_b)
+bpy.ops.geo.arrange_plates()
+collision_layout = json.loads(SCENE["geo_last_layout"])
+check_true("multi: коллизионные имена на одной пластине",
+           collision_layout["plate_count"] == 1)
+collision_package = os.path.join(HERE, "_test_collision.3mf")
+result = bpy.ops.geo.export_3mf(filepath=collision_package)
+check_true("multi: экспорт коллизионных имён завершён", result == {"FINISHED"})
+with zipfile.ZipFile(collision_package) as archive:
+    collision_model = archive.read("3D/3dmodel.model").decode("utf-8")
+    collision_settings = archive.read("Metadata/model_settings.config").decode("utf-8")
+check("multi: коллизионные STL не затираются", collision_model.count("<triangle "), 24)
+check_true("multi: исходные имена сохранены",
+           "collision:a" in collision_settings and "collision?a" in collision_settings)
+
 ST.export_multi_plate = False
 ST.export_plate = ""
 ST.place_mode = "ORIGIN"
@@ -506,6 +541,42 @@ check_true("matrix: масштаб отвергается", not addon._valid_rot
     [[2, 0, 0], [0, 1, 0], [0, 0, 1]]))
 check_true("matrix: отражение отвергается", not addon._valid_rotation(
     [[-1, 0, 0], [0, 1, 0], [0, 0, 1]]))
+
+# 7a. Отрицательный масштаб не выворачивает экспортируемые грани -----------
+from mathutils import Matrix
+mirrored = make_box("mirrored", 10.0, 10.0, 10.0)
+mirrored.matrix_world = Matrix.Diagonal((-1.0, 1.0, 1.0, 1.0))
+bpy.context.view_layer.update()
+mirrored_reports, mirrored_failures = addon.run_checks(bpy.context, [mirrored])
+check_true("mirror: отчёт получен", len(mirrored_reports) == 1 and not mirrored_failures)
+check("mirror: объём положительный", mirrored_reports[0]["mesh"]["volume_mm3"], 1000.0,
+      tol=0.5)
+check_true("mirror: нормали не вывернуты",
+           all(issue["code"] != "INVERTED_NORMALS"
+               for issue in mirrored_reports[0]["printability"]["issues"]))
+
+# 7b. Импортёр STL: новый оператор, старый аддон и понятный отказ ----------
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+modern_ops = SimpleNamespace(wm=SimpleNamespace(stl_import=Mock()),
+                             import_mesh=SimpleNamespace(stl=Mock()))
+with patch.object(addon, "bpy", SimpleNamespace(ops=modern_ops)):
+    addon._import_stl_file("model.stl")
+modern_ops.wm.stl_import.assert_called_once_with(filepath="model.stl")
+modern_ops.import_mesh.stl.assert_not_called()
+legacy_ops = SimpleNamespace(wm=SimpleNamespace(),
+                             import_mesh=SimpleNamespace(stl=Mock()))
+with patch.object(addon, "bpy", SimpleNamespace(ops=legacy_ops)):
+    addon._import_stl_file("model.stl")
+legacy_ops.import_mesh.stl.assert_called_once_with(filepath="model.stl")
+try:
+    with patch.object(addon, "bpy", SimpleNamespace(
+            ops=SimpleNamespace(wm=SimpleNamespace(), import_mesh=SimpleNamespace()))):
+        addon._import_stl_file("model.stl")
+    check_true("stl: отсутствие импортёра даёт понятную ошибку", False)
+except RuntimeError as err:
+    check_true("stl: отсутствие импортёра даёт понятную ошибку",
+               "импортёр STL" in str(err) and "Import-Export: STL" in str(err))
 
 # 8. Импорт через ядро --------------------------------------------------
 EXAMPLES = os.path.join(os.path.dirname(HERE), "examples")
@@ -652,7 +723,7 @@ failed = [name for name, ok, _ in checks if not ok]
 summary = {"checks": len(checks), "failed": failed}
 print("@@JSON@@" + json.dumps(summary, ensure_ascii=False))
 
-for path in (out, package, multi_package, profile, bad_profile):
+for path in (out, package, multi_package, collision_package, profile, bad_profile):
     try:
         os.remove(path)
     except OSError:

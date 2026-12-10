@@ -29,6 +29,7 @@ use report::{
     ThinMap, ThinMapBody, Timings,
 };
 use serde::Deserialize;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -511,6 +512,25 @@ fn parse_bed(s: &str) -> Result<[f32; 3]> {
     Ok([values[0], values[1], values[2]])
 }
 
+fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("временный файл рядом с {:?}", path))?;
+    temp.write_all(bytes.as_ref())
+        .and_then(|_| temp.as_file().sync_all())
+        .with_context(|| format!("запись {:?}", path))?;
+    let file = temp
+        .persist(path)
+        .map_err(|err| err.error)
+        .with_context(|| format!("замена {:?}", path))?;
+    file.sync_all()
+        .with_context(|| format!("sync {:?}", path))?;
+    Ok(())
+}
+
 fn run_check(a: CheckArgs) -> Result<ExitCode> {
     let mut thin_map = a.thin_map.as_ref().map(|_| ThinMap {
         schema: THIN_MAP_SCHEMA.into(),
@@ -524,12 +544,12 @@ fn run_check(a: CheckArgs) -> Result<ExitCode> {
     let rep = analyse_check(&a, thin_map.as_mut())?;
     if let (Some(path), Some(map)) = (&a.thin_map, thin_map.as_ref()) {
         let json = serialize_report(map, a.options.compact)?;
-        std::fs::write(path, &json).with_context(|| format!("запись {path:?}"))?;
+        write_atomic(path, &json).with_context(|| format!("запись {path:?}"))?;
     }
     let json = serialize_report(&rep, a.options.compact)?;
     match &a.output {
         Some(p) => {
-            std::fs::write(p, &json).with_context(|| format!("запись {p:?}"))?;
+            write_atomic(p, &json).with_context(|| format!("запись {p:?}"))?;
         }
         None => println!("{json}"),
     }
@@ -1093,6 +1113,17 @@ fn run_export_3mf(a: ExportArgs) -> Result<ExitCode> {
         plates.push(prepared);
     }
 
+    let mut object_names = std::collections::HashSet::new();
+    for plate in &plates {
+        for object in &plate.objects {
+            ensure!(
+                object_names.insert(object.name.to_lowercase()),
+                "дублирующееся имя объекта {:?}: Bambu Studio может склеить такие объекты",
+                object.name
+            );
+        }
+    }
+
     let export_plates: Vec<three_mf::ExportPlate<'_>> = plates
         .iter()
         .map(|plate| {
@@ -1180,7 +1211,7 @@ fn run_batch(a: BatchArgs) -> Result<ExitCode> {
             Ok(report) => {
                 let report_path = a.out_dir.join(format!("report-{index}.json"));
                 let json = serialize_report(&report, a.options.compact)?;
-                std::fs::write(&report_path, json)
+                write_atomic(&report_path, json)
                     .with_context(|| format!("запись {:?}", report_path))?;
                 if !report.printability.ok {
                     printability_errors += 1;
@@ -1242,7 +1273,7 @@ fn run_batch(a: BatchArgs) -> Result<ExitCode> {
     };
     let batch_path = a.out_dir.join("batch.json");
     let json = serialize_report(&manifest, a.options.compact)?;
-    std::fs::write(&batch_path, json).with_context(|| format!("запись {:?}", batch_path))?;
+    write_atomic(&batch_path, json).with_context(|| format!("запись {:?}", batch_path))?;
     if !a.options.quiet {
         eprintln!(
             "Итого: {}, анализировано {}, ошибок обработки {}, непечатаемых {}",
@@ -1338,7 +1369,7 @@ fn run_sdf(a: SdfArgs) -> Result<ExitCode> {
 
     let json = serialize_report(&report, a.compact)?;
     match &a.report {
-        Some(p) => std::fs::write(p, &json).with_context(|| format!("запись {p:?}"))?,
+        Some(p) => write_atomic(p, &json).with_context(|| format!("запись {p:?}"))?,
         None => println!("{json}"),
     }
     if !a.quiet {
@@ -1531,6 +1562,27 @@ mod tests {
         ] {
             assert!(parse_bed(value).is_err(), "{value}");
         }
+    }
+
+    #[test]
+    fn atomic_report_write_replaces_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        std::fs::write(&path, b"old").unwrap();
+        write_atomic(&path, b"new report").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new report");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_atomic_report_write_keeps_destination_and_cleans_temp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("marker"), b"keep").unwrap();
+        assert!(write_atomic(&path, b"new").is_err());
+        assert_eq!(std::fs::read(path.join("marker")).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

@@ -212,6 +212,10 @@ def build_checks(args: argparse.Namespace) -> list[Check]:
 
     files = python_files()
     checks.append(Check("python -m py_compile", [py, "-m", "py_compile", *files]))
+    checks.append(Check("python unittest", [
+        py, "-m", "unittest", "discover", "-s", str(ROOT / "python"),
+        "-p", "test_*.py", "-v",
+    ]))
     checks.append(Check("MCP self-test", [py, str(ROOT / "mcp" / "self_test_client.py")]))
 
     if args.quick:

@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -32,6 +33,10 @@ from typing import Any, Iterable
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "geo-engine", "version": "0.11.0"}
 DEFAULT_TIMEOUT = 300.0
+SDF_SCHEMA = "geo-engine/sdf/v1"
+SDF_MAX_POINTS = 64_000_000
+F32_MAX = 3.4028234663852886e38
+U64_MAX = (1 << 64) - 1
 
 PARSE_ERROR = -32700
 METHOD_NOT_FOUND = -32601
@@ -282,6 +287,12 @@ def require_file(raw: str, what: str) -> str:
 def number(value: Any, name: str, minimum: float | None = None, maximum: float | None = None) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ToolError(f"{name} должен быть числом, получено {value!r}")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ToolError(f"{name} должен быть конечным числом, получено {value!r}")
     if minimum is not None and value < minimum:
         raise ToolError(f"{name} должен быть >= {minimum}, получено {value}")
     if maximum is not None and value > maximum:
@@ -312,6 +323,161 @@ def expect_schema(text: str, schema: str) -> str:
     got = data.get("schema") if isinstance(data, dict) else type(data).__name__
     if got != schema:
         raise ToolError(f"ожидалась схема {schema}, получено {got}")
+    return text
+
+
+def _object(value: Any, path: str, required: Iterable[str]) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ToolError(f"{path} должен быть объектом, получено {type(value).__name__}")
+    missing = sorted(set(required) - value.keys())
+    if missing:
+        raise ToolError(f"{path}: отсутствуют обязательные поля: {', '.join(missing)}")
+    return value
+
+
+def _array(value: Any, path: str, length: int) -> list[Any]:
+    if not isinstance(value, list) or len(value) != length:
+        raise ToolError(f"{path} должен быть списком длины {length}, получено {value!r}")
+    return value
+
+
+def _string(value: Any, path: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ToolError(f"{path} должен быть непустой строкой, получено {value!r}")
+    return value
+
+
+def _vector(
+    value: Any,
+    path: str,
+    *,
+    minimum: float | None = None,
+    maximum: float | None = None,
+) -> list[float]:
+    return [
+        number(item, f"{path}[{index}]", minimum=minimum, maximum=maximum)
+        for index, item in enumerate(_array(value, path, 3))
+    ]
+
+
+def _close(got: float, expected: float, path: str) -> None:
+    if not math.isclose(got, expected, rel_tol=1e-6, abs_tol=1e-6):
+        raise ToolError(f"{path}: получено {got}, ожидалось {expected}")
+
+
+def _sdf_bbox(value: Any, path: str) -> dict[str, list[float]]:
+    bbox = _object(value, path, ("min", "max", "size", "center"))
+    minimum = _vector(bbox["min"], f"{path}.min", maximum=F32_MAX)
+    maximum = _vector(bbox["max"], f"{path}.max", maximum=F32_MAX)
+    size = _vector(bbox["size"], f"{path}.size", minimum=0.0, maximum=F32_MAX)
+    center = _vector(bbox["center"], f"{path}.center", maximum=F32_MAX)
+    for axis in range(3):
+        if maximum[axis] < minimum[axis]:
+            raise ToolError(f"{path}: max должен быть >= min по оси {axis}")
+        _close(size[axis], maximum[axis] - minimum[axis], f"{path}.size[{axis}]")
+        _close(
+            center[axis],
+            minimum[axis] + (maximum[axis] - minimum[axis]) / 2.0,
+            f"{path}.center[{axis}]",
+        )
+    return bbox
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"некорректное JSON-число {value}")
+
+
+def expect_sdf_report(text: str, *, field_only: bool) -> str:
+    """Строгая проверка ответа geo-engine/sdf/v1 перед возвратом клиенту.
+
+    Неизвестные дополнительные поля допускаются: версия контракта меняется
+    аддитивно. Обязательные поля, их типы, диапазоны и связи проверяются.
+    """
+    expect_schema(text, SDF_SCHEMA)
+    try:
+        data = json.loads(text, parse_constant=_reject_json_constant)
+    except (json.JSONDecodeError, ValueError) as err:
+        raise ToolError(f"geo-engine вернул не JSON: {err}") from None
+
+    report = _object(
+        data,
+        "ответ",
+        ("schema", "tool_version", "spec", "field", "mesh", "output", "timings_ms"),
+    )
+    _string(report["tool_version"], "tool_version")
+
+    spec = _object(
+        report["spec"],
+        "spec",
+        ("path", "bytes", "step_mm", "bounds_mm", "operations", "min_part_volume_mm3"),
+    )
+    _string(spec["path"], "spec.path")
+    integer(spec["bytes"], "spec.bytes", 0, U64_MAX)
+    number(spec["step_mm"], "spec.step_mm", minimum=0.0, maximum=F32_MAX)
+    if spec["step_mm"] <= 0.0:
+        raise ToolError("spec.step_mm должен быть больше нуля")
+    number(spec["min_part_volume_mm3"], "spec.min_part_volume_mm3", 0.0, F32_MAX)
+    integer(spec["operations"], "spec.operations", 0, U64_MAX)
+    bounds = _array(spec["bounds_mm"], "spec.bounds_mm", 2)
+    bounds_lo = _vector(bounds[0], "spec.bounds_mm[0]", maximum=F32_MAX)
+    bounds_hi = _vector(bounds[1], "spec.bounds_mm[1]", maximum=F32_MAX)
+    for axis in range(3):
+        if bounds_hi[axis] <= bounds_lo[axis]:
+            raise ToolError(f"spec.bounds_mm: hi должен быть больше lo по оси {axis}")
+        if bounds_hi[axis] - bounds_lo[axis] > F32_MAX:
+            raise ToolError(f"spec.bounds_mm: размер по оси {axis} превышает предел f32")
+
+    field = _object(
+        report["field"],
+        "field",
+        ("grid", "points", "applied_operations", "touches_border"),
+    )
+    grid = [
+        integer(item, f"field.grid[{axis}]", 2, SDF_MAX_POINTS)
+        for axis, item in enumerate(_array(field["grid"], "field.grid", 3))
+    ]
+    points = integer(field["points"], "field.points", 1, SDF_MAX_POINTS)
+    if points != grid[0] * grid[1] * grid[2]:
+        raise ToolError(
+            "field.points не соответствует произведению field.grid: "
+            f"{points} != {grid[0] * grid[1] * grid[2]}"
+        )
+    integer(field["applied_operations"], "field.applied_operations", 0, U64_MAX)
+    if not isinstance(field["touches_border"], bool):
+        raise ToolError("field.touches_border должен быть true/false")
+
+    mesh = report["mesh"]
+    if mesh is not None:
+        mesh = _object(
+            mesh,
+            "mesh",
+            ("vertices", "triangles", "bbox", "size_mm", "volume_mm3", "surface_area_mm2"),
+        )
+        integer(mesh["vertices"], "mesh.vertices", 1, U64_MAX)
+        integer(mesh["triangles"], "mesh.triangles", 1, U64_MAX)
+        bbox = _sdf_bbox(mesh["bbox"], "mesh.bbox")
+        size_mm = _vector(mesh["size_mm"], "mesh.size_mm", minimum=0.0, maximum=F32_MAX)
+        for axis in range(3):
+            _close(size_mm[axis], bbox["size"][axis], f"mesh.size_mm[{axis}]")
+        number(mesh["volume_mm3"], "mesh.volume_mm3", minimum=0.0)
+        number(mesh["surface_area_mm2"], "mesh.surface_area_mm2", minimum=0.0)
+
+    output = report["output"]
+    if output is not None:
+        _string(output, "output")
+    if field_only:
+        if mesh is not None or output is not None:
+            raise ToolError("field_only: mesh и output должны быть null")
+    elif mesh is None or output is None:
+        raise ToolError("без field_only поля mesh и output обязательны")
+    if mesh is not None and field["touches_border"]:
+        raise ToolError("mesh присутствует, но field.touches_border равен true")
+
+    timings = _object(report["timings_ms"], "timings_ms", ("field", "mesh", "write", "total"))
+    for name in ("field", "mesh", "write", "total"):
+        number(timings[name], f"timings_ms.{name}", minimum=0.0)
+    if field_only and (timings["mesh"] != 0.0 or timings["write"] != 0.0):
+        raise ToolError("field_only: timings_ms.mesh и timings_ms.write должны быть нулями")
     return text
 
 
@@ -546,7 +712,7 @@ def call_tool(name: str, arguments: dict[str, Any]) -> str:
             args.append("--field-only")
         if "min_volume" in arguments:
             args += ["--min-volume", str(number(arguments["min_volume"], "min_volume", minimum=0.0))]
-        return run_engine(args, json_stdout=True)
+        return expect_sdf_report(run_engine(args, json_stdout=True), field_only=field_only)
 
     if name == "geo_self_test":
         return run_engine(["self-test"], json_stdout=False)

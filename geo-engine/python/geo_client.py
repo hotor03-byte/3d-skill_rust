@@ -430,9 +430,10 @@ class GeoEngine:
 
 def compare_with_trimesh(path: str | Path, rep: dict[str, Any],
                          tol: float = 1e-3) -> dict[str, float]:
-    """Сверяет объём/площадь/bbox с trimesh. Возвращает относительные расхождения.
+    """Сверяет объём/площадь/габарит с trimesh. Возвращает относительные расхождения.
 
     Используется как golden-тест при миграции: расхождение > tol — сигнал.
+    Габарит — размеры bounding box по осям X/Y/Z; tol задаётся относительно.
     """
     try:
         import trimesh  # type: ignore
@@ -442,18 +443,24 @@ def compare_with_trimesh(path: str | Path, rep: dict[str, Any],
     tm = trimesh.load(str(path), force="mesh")
     ref_vol = abs(float(tm.volume))
     ref_area = float(tm.area)
+    ref_size = [float(v) for v in tm.extents]
     got_vol = float(rep["mesh"]["volume_mm3"])
     got_area = float(rep["mesh"]["surface_area_mm2"])
+    got_size = [float(v) for v in rep["mesh"]["size_mm"]]
+    if len(ref_size) != 3 or len(got_size) != 3:
+        raise GeoError(f"некорректный габарит: trimesh={ref_size}, ours={got_size}")
     rel = lambda a, b: abs(a - b) / max(abs(b), 1e-12)
     d = {
         "volume_rel": rel(got_vol, ref_vol),
         "area_rel": rel(got_area, ref_area),
+        # Максимум по осям: ошибка масштаба любой стороны должна быть видна.
+        "bbox_rel": max(rel(got, ref) for got, ref in zip(got_size, ref_size)),
         "volume_ref": ref_vol,
         "volume_ours": got_vol,
         "area_ref": ref_area,
         "area_ours": got_area,
     }
-    if d["volume_rel"] > tol or d["area_rel"] > tol:
+    if d["volume_rel"] > tol or d["area_rel"] > tol or d["bbox_rel"] > tol:
         raise GeoError(f"расхождение с trimesh больше допуска: {d}")
     return d
 
