@@ -1,0 +1,7 @@
+{
+  "models": [
+    "unit_cube.3mf",
+    "external_cube.3mf",
+    "thin_shell.stl"
+  ]
+}

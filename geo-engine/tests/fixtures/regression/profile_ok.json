@@ -1,0 +1,9 @@
+{
+  "min_wall": 1.5,
+  "bed": "180x180x180",
+  "overhang": 40.0,
+  "samples": 2,
+  "thin_sample_ratio": 0.01,
+  "top": 5,
+  "orientation": true
+}

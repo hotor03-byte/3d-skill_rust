@@ -1,0 +1,18 @@
+# Сборка и кэши
+geo-engine/target/
+__pycache__/
+*.py[cod]
+
+# Артефакты запусков (не исходники)
+geo-engine/result.json
+geo-engine/verify/tmp/
+
+# Устаревшие копии и архивы: исходники лежат в geo-engine/src
+/main.rs
+/geo-engine-skeleton.tar.gz
+
+# Служебное окружение
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

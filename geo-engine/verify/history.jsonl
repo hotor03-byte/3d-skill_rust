@@ -1,0 +1,5 @@
+{"generated_at": "2026-12-09T21:10:51+00:00", "git": {"repository": "нет"}, "summary": {"ok": 4, "failed": 2, "skipped": 4, "seconds": 5.73}, "failed": ["cargo fmt", "cargo clippy"]}
+{"generated_at": "2026-12-09T21:11:12+00:00", "git": {"repository": "нет"}, "summary": {"ok": 6, "failed": 0, "skipped": 4, "seconds": 4.29}, "failed": []}
+{"generated_at": "2026-12-09T21:11:40+00:00", "git": {"repository": "нет"}, "summary": {"ok": 9, "failed": 0, "skipped": 2, "seconds": 21.13}, "failed": []}
+{"generated_at": "2026-12-10T09:47:33+00:00", "git": {"repository": "да", "commit": "нет коммитов", "branch": "", "dirty": "да", "changed_files": "78"}, "summary": {"ok": 9, "failed": 0, "skipped": 2, "seconds": 23.98}, "failed": []}
+{"generated_at": "2026-12-10T09:47:56+00:00", "git": {"repository": "да", "commit": "нет коммитов", "branch": "", "dirty": "да", "changed_files": "79"}, "summary": {"ok": 9, "failed": 0, "skipped": 2, "seconds": 14.98}, "failed": []}

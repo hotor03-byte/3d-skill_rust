@@ -1,0 +1,133 @@
+{
+  "schema": "geo-engine/verify/v1",
+  "generated_at": "2026-12-10T09:47:56+00:00",
+  "host": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.15"
+  },
+  "git": {
+    "repository": "да",
+    "commit": "нет коммитов",
+    "branch": "",
+    "dirty": "да",
+    "changed_files": "79"
+  },
+  "tool_versions": {
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "python": "Python 3.13.15",
+    "git": "git version 2.56.0.windows.2",
+    "nextest": "error: no such command: `nextest`",
+    "deny": "error: no such command: `deny`",
+    "audit": "error: no such command: `audit`",
+    "llvm-cov": "error: no such command: `llvm-cov`",
+    "blender": "Blender 5.2.3 LTS"
+  },
+  "summary": {
+    "ok": 9,
+    "failed": 0,
+    "skipped": 2,
+    "seconds": 14.98
+  },
+  "checks": [
+    {
+      "name": "cargo fmt",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 0.16,
+      "detail": "",
+      "output_tail": ""
+    },
+    {
+      "name": "cargo clippy",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 0.22,
+      "detail": "",
+      "output_tail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.13s"
+    },
+    {
+      "name": "cargo test",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 2.35,
+      "detail": "nextest не установлен — используется cargo test",
+      "output_tail": "test export_3mf_jobs_writes_two_plates_and_extruders ... ok\ntest thin_map_keeps_source_triangle_order ... ok\ntest thin_sample_ratio_is_validated ... ok\ntest touching_3mf_bodies_remain_topologically_separate ... ok\ntest convert_out_dir_keeps_bodies_separate ... ok\ntest export_3mf_rejects_bad_jobs_and_two_sources ... ok\ntest sparse_thin_wall_below_ratio_becomes_warning ... ok\ntest sparse_thin_wall_is_error_by_default ... ok\ntest strict_mode_returns_three_but_still_emits_report ... ok\ntest sdf_output_stl_passes_check ... ok\ntest thin_map_marks_thin_triangles ... ok\ntest result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s\nrunning 7 tests\ntest far_from_origin_cube_reports_real_thickness ... ok\ntest inverted_cube_is_measured_and_flagged ... ok\ntest broken_profiles_are_rejected ... ok\ntest profile_applies_defaults_and_cli_overrides_them ... ok\ntest broken_export_jobs_are_rejected ... ok\ntest broken_sdf_specs_are_rejected ... ok\ntest broken_inputs_are_rejected_with_clear_messages ... ok\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.82s\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s\n     Running unittests src\\main.rs (target\\debug\\build\\geo-engine/93d22e228f12c304\\out\\geo_engine-93d22e228f12c304.exe)\n     Running tests\\cli.rs (target\\debug\\build\\geo-engine/e583611b37c5c1c7\\out\\cli-e583611b37c5c1c7.exe)\n     Running tests\\regression.rs (target\\debug\\build\\geo-engine/54494c55a2a17884\\out\\regression-54494c55a2a17884.exe)"
+    },
+    {
+      "name": "cargo build --release",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 0.12,
+      "detail": "",
+      "output_tail": "Finished `release` profile [optimized] target(s) in 0.08s"
+    },
+    {
+      "name": "geo-engine self-test",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 0.01,
+      "detail": "",
+      "output_tail": "куб 10 мм:\n  объём 1000.00 (ожидается 1000)\n  площадь 600.00 (ожидается 600)\n  замкнут: true (ожидается true)\n  толщина min: Some(10.0) (ожидается ~10)\n  ориентаций: 3\nself-test: OK"
+    },
+    {
+      "name": "python -m py_compile",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 0.09,
+      "detail": "",
+      "output_tail": ""
+    },
+    {
+      "name": "MCP self-test",
+      "status": "ok",
+      "required": true,
+      "code": 0,
+      "seconds": 0.16,
+      "detail": "",
+      "output_tail": "САМОПРОВЕРКА MCP: OK (initialize, tools/list, geo_self_test, geo_check, geo_convert, geo_export_3mf (paths и plates), ошибки)"
+    },
+    {
+      "name": "реальные 3MF",
+      "status": "ok",
+      "required": false,
+      "code": 0,
+      "seconds": 9.45,
+      "detail": "",
+      "output_tail": "PASS stol_01_seryj_korpus_v5.3mf: bodies=4 tris=25496 size=[231.4844, 114.9142, 101.9] vol=125662.907 ref=0.08s engine=0.05s checks={'bodies': True, 'triangles': True, 'size': True, 'volume': True, 'area': True, 'units': True}\nPASS stack-chan-arm (1).3mf: bodies=1 tris=278932 size=[50.4022, 66.0, 26.0] vol=37624.211 ref=1.07s engine=0.42s checks={'bodies': True, 'triangles': True, 'size': True, 'volume': True, 'area': True, 'units': True}\nPASS ASSEMBLY_COLOR.3mf: bodies=19 tris=1533816 size=[221.1656, 136.0122, 104.5968] vol=626889.213 ref=5.02s engine=2.62s checks={'bodies': True, 'triangles': True, 'size': True, 'volume': True, 'area': True, 'units': True}\nPASS geometry.3mf: bodies=1 tris=2648 size=[233.3477, 233.2245, 28.1148] vol=32241.901 ref=0.01s engine=0.02s checks={'bodies': True, 'triangles': True, 'size': True, 'volume': True, 'area': True, 'units': True}\nPASS StackChan+Brick+Hat+–+Front2.3mf: bodies=1 tris=4470 size=[58.99, 51.8821, 20.904] vol=4433.030 ref=0.01s engine=0.02s checks={'bodies': True, 'triangles': True, 'size': True, 'volume': True, 'area': True, 'units': True}"
+    },
+    {
+      "name": "Blender headless",
+      "status": "ok",
+      "required": false,
+      "code": 0,
+      "seconds": 2.18,
+      "detail": "",
+      "output_tail": "Error: выделите меш-объекты\n[ok] export3mf: без выделения отказ: True\nWarning: подсвечено 2 объект(а), тонких треугольников: 4\n[ok] heat: оператор завершён: True\n[ok] heat: объектов в сводке: 2 (ожидалось 2)\n[ok] heat: пластина помечена тонкой: True\n[ok] heat: у толстого куба тонких нет: 0 (ожидалось 0)\n[ok] heat: треугольников пластины: 12 (ожидалось 12)\n[ok] heat: thin_plate атрибут создан: True\n[ok] heat: thin_plate домен CORNER: True\n[ok] heat: thin_plate есть красные углы: True\n[ok] heat: thick_cube атрибут создан: True\n[ok] heat: thick_cube домен CORNER: True\n[ok] heat: thick_cube красных углов нет: 0 (ожидалось 0)\n[ok] heat: несовпадение длин отклонено: True\nInfo: подсветка убрана с 2 объект(а)\n[ok] heat: очистка завершена: True\n[ok] heat: атрибуты удалены: True\n@@JSON@@{\"checks\": 146, \"failed\": []}\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ\nBlender 5.2.3 LTS (hash e13b728c6880 built 2026-10-22 01:37:16)\nTimer 'STL Import' took 0.26 ms\nTimer 'STL Import' took 0.17 ms\nTimer 'STL Import' took 0.28 ms\nBlender quit"
+    },
+    {
+      "name": "cargo deny",
+      "status": "skipped",
+      "required": false,
+      "code": null,
+      "seconds": 0.0,
+      "detail": "cargo-deny не установлен",
+      "output_tail": ""
+    },
+    {
+      "name": "cargo audit",
+      "status": "skipped",
+      "required": false,
+      "code": null,
+      "seconds": 0.0,
+      "detail": "cargo-audit не установлен",
+      "output_tail": ""
+    }
+  ]
+}
